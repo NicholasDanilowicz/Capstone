@@ -1,145 +1,139 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'firebase_options.dart';
+import 'heatmap_view.dart'; // your painter widget from earlier
 
-void main() {
+const gymId = 'gymA';
+const zoneId = 'main_floor';
+
+void main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const MyApp());
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+  runApp(const GymApp());
 }
 
-class MyApp extends StatelessWidget {
-  const MyApp({super.key});
-
+class GymApp extends StatelessWidget {
+  const GymApp({super.key});
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Flutter Login Demo',
+      title: 'GymSight Heatmap',
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: Colors.blue),
+        colorSchemeSeed: Colors.blue,
         useMaterial3: true,
+        brightness: Brightness.light,
       ),
-      initialRoute: '/login',
-      routes: {
-        '/login': (_) => const LoginPage(),
-        '/home': (_) => const HomePage(),
-      },
+      home: const AppShell(),
     );
   }
 }
 
-class LoginPage extends StatefulWidget {
-  const LoginPage({super.key});
-
+class AppShell extends StatefulWidget {
+  const AppShell({super.key});
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  State<AppShell> createState() => _AppShellState();
 }
 
-class _LoginPageState extends State<LoginPage> {
-  final _formKey = GlobalKey<FormState>();
-  final _emailCtrl = TextEditingController();
-  final _pwdCtrl = TextEditingController();
-  bool _isLoading = false;
-  bool _obscure = true;
-
-  @override
-  void dispose() {
-    _emailCtrl.dispose();
-    _pwdCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() => _isLoading = true);
-
-    // --- TEMP "auth" --- replace with real auth later
-    await Future.delayed(const Duration(milliseconds: 600));
-    final email = _emailCtrl.text.trim();
-
-    if (mounted) {
-      setState(() => _isLoading = false);
-      Navigator.pushReplacementNamed(context, '/home', arguments: email);
-    }
-  }
+class _AppShellState extends State<AppShell> {
+  int index = 0;
 
   @override
   Widget build(BuildContext context) {
+    final pages = <Widget>[
+      const _HomePage(),
+      const _HeatmapPage(),
+      const _AboutPage(),
+    ];
+
+    // Web: top nav; Mobile: bottom nav.
+    final isWide = MediaQuery.of(context).size.width > 800 || kIsWeb;
+
     return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 420),
+      appBar: AppBar(title: const Text('GymSight')),
+      body: Row(
+        children: [
+          if (isWide)
+            NavigationRail(
+              selectedIndex: index,
+              onDestinationSelected: (i) => setState(() => index = i),
+              labelType: NavigationRailLabelType.all,
+              destinations: const [
+                NavigationRailDestination(icon: Icon(Icons.home_outlined), label: Text('Home')),
+                NavigationRailDestination(icon: Icon(Icons.local_fire_department_outlined), label: Text('Heatmap')),
+                NavigationRailDestination(icon: Icon(Icons.info_outline), label: Text('About')),
+              ],
+            ),
+          Expanded(child: pages[index]),
+        ],
+      ),
+      bottomNavigationBar: !isWide
+          ? NavigationBar(
+              selectedIndex: index,
+              onDestinationSelected: (i) => setState(() => index = i),
+              destinations: const [
+                NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
+                NavigationDestination(icon: Icon(Icons.local_fire_department_outlined), label: 'Heatmap'),
+                NavigationDestination(icon: Icon(Icons.info_outline), label: 'About'),
+              ],
+            )
+          : null,
+    );
+  }
+}
+
+class _HomePage extends StatelessWidget {
+  const _HomePage();
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 960),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Text('Welcome to GymSight', style: Theme.of(context).textTheme.headlineMedium),
+              const SizedBox(height: 12),
+              const Text('Anonymous, real-time occupancy heatmaps from an overhead thermal sensor.'),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                icon: const Icon(Icons.local_fire_department),
+                label: const Text('View Live Heatmap'),
+                onPressed: () => DefaultTabController.of(context) // not used; push manually
+                    ?? Navigator.of(context).push(MaterialPageRoute(builder: (_) => const _HeatmapPage())),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HeatmapPage extends StatelessWidget {
+  const _HeatmapPage();
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1000),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Card(
+            elevation: 2,
             child: Padding(
-              padding: const EdgeInsets.all(24),
+              padding: const EdgeInsets.all(12),
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  const FlutterLogo(size: 72),
-                  const SizedBox(height: 16),
-                  Text('Welcome',
-                      style: Theme.of(context).textTheme.headlineMedium),
-                  const SizedBox(height: 24),
-                  Form(
-                    key: _formKey,
-                    child: Column(
-                      children: [
-                        TextFormField(
-                          controller: _emailCtrl,
-                          keyboardType: TextInputType.emailAddress,
-                          decoration: const InputDecoration(
-                            labelText: 'Email',
-                            hintText: 'you@example.com',
-                            prefixIcon: Icon(Icons.mail_outlined),
-                          ),
-                          validator: (v) {
-                            if (v == null || v.trim().isEmpty) {
-                              return 'Email required';
-                            }
-                            final ok = RegExp(r'^\S+@\S+\.\S+$').hasMatch(v);
-                            return ok ? null : 'Enter a valid email';
-                          },
-                        ),
-                        const SizedBox(height: 12),
-                        TextFormField(
-                          controller: _pwdCtrl,
-                          obscureText: _obscure,
-                          decoration: InputDecoration(
-                            labelText: 'Password',
-                            prefixIcon: const Icon(Icons.lock_outline),
-                            suffixIcon: IconButton(
-                              icon: Icon(
-                                  _obscure ? Icons.visibility : Icons.visibility_off),
-                              onPressed: () => setState(() {
-                                _obscure = !_obscure;
-                              }),
-                            ),
-                          ),
-                          validator: (v) =>
-                              (v == null || v.length < 4) ? 'Min 4 characters' : null,
-                        ),
-                        const SizedBox(height: 20),
-                        SizedBox(
-                          width: double.infinity,
-                          child: FilledButton(
-                            onPressed: _isLoading ? null : _login,
-                            child: _isLoading
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(strokeWidth: 2),
-                                  )
-                                : const Text('Log in'),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  Text(
-                    'This is a temporary login. No real auth yet.',
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
-                        ?.copyWith(color: Colors.grey),
-                    textAlign: TextAlign.center,
+                  Text('Live Heatmap — $gymId / $zoneId',
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  AspectRatio(
+                    aspectRatio: 32 / 24,
+                    child: HeatmapView(gymId: gymId, zoneId: zoneId),
                   ),
                 ],
               ),
@@ -151,50 +145,20 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
-class HomePage extends StatelessWidget {
-  const HomePage({super.key});
-
+class _AboutPage extends StatelessWidget {
+  const _AboutPage();
   @override
   Widget build(BuildContext context) {
-    final email = ModalRoute.of(context)?.settings.arguments as String? ?? 'User';
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Home'),
-        actions: [
-          IconButton(
-            tooltip: 'Log out',
-            icon: const Icon(Icons.logout),
-            onPressed: () {
-              Navigator.pushReplacementNamed(context, '/login');
-            },
-          ),
-        ],
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const Icon(Icons.home_outlined, size: 72),
-              const SizedBox(height: 12),
-              Text('Hello, $email!',
-                  style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 8),
-              Text(
-                'This is a placeholder home screen.\nReplace with your real content.',
-                style: Theme.of(context).textTheme.bodyMedium,
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 24),
-              FilledButton.tonal(
-                onPressed: () {},
-                child: const Text('Do Nothing (for now)'),
-              ),
-            ],
-          ),
-        ),
-      ),
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: const [
+        Text('About',
+            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w600)),
+        SizedBox(height: 8),
+        Text('This app renders a privacy-preserving thermal heatmap (32×24) '
+            'sourced from an MLX90640 sensor mounted overhead. Data is quantized and '
+            'published locally from a Raspberry Pi to Firestore; no images or identities are stored.'),
+      ],
     );
   }
 }

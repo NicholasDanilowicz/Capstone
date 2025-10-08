@@ -1,0 +1,39 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "gymsight-34788",
+          "appId": "1:932549237953:android:622c9540f5c62c79f04840",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "gymsight-34788",
+          "configurations": {
+            "android": "1:932549237953:android:622c9540f5c62c79f04840",
+            "ios": "1:932549237953:ios:9504819a511270f3f04840",
+            "macos": "1:932549237953:ios:9504819a511270f3f04840",
+            "web": "1:932549237953:web:63b52c3d885de483f04840",
+            "windows": "1:932549237953:web:c264109524e0cf78f04840"
+          }
+        }
+      }
+    }
+  },
+  "hosting": {
+    "public": "build/web",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

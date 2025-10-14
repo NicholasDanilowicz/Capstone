@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'firebase_options.dart';
+import 'dart:ui' show ImageFilter;
+
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -17,7 +19,20 @@ class HeatmapApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'GymSight',
-      theme: ThemeData(useMaterial3: true),
+      // 🔥 Default to dark mode
+      themeMode: ThemeMode.dark,
+      theme: ThemeData(
+        useMaterial3: true,
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.deepPurple),
+      ),
+      darkTheme: ThemeData(
+        useMaterial3: true,
+        brightness: Brightness.dark,
+        colorScheme: ColorScheme.fromSeed(
+          seedColor: Colors.deepPurple,
+          brightness: Brightness.dark,
+        ),
+      ),
       home: const RootScaffold(),
     );
   }
@@ -50,12 +65,12 @@ class _RootScaffoldState extends State<RootScaffold> {
       floatingActionButton: _index == 1
           ? FloatingActionButton.extended(
               onPressed: () async {
-                // quick test writer
-                final r = 8, c = 8;
-                final vals = List<double>.generate(
-                  r * c,
-                  (i) => (i % c) / (c - 1) * 100,
-                );
+                final r = 32, c = 24; // 32 rows x 24 cols
+                final vals = List<double>.generate(r * c, (i) {
+                  final row = i ~/ c;
+                  final col = i % c;
+                  return (col / (c - 1)) * 100; // left→right gradient
+                });
                 await FirebaseFirestore.instance
                     .collection('heatmap')
                     .doc('current')
@@ -90,8 +105,7 @@ class HeatmapScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final docRef =
-        FirebaseFirestore.instance.collection('heatmap').doc('current');
+    final docRef = FirebaseFirestore.instance.collection('heatmap').doc('current');
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: docRef.snapshots(),
@@ -105,9 +119,7 @@ class HeatmapScreen extends StatelessWidget {
         final data = snap.data!.data()!;
         final rows = (data['rows'] ?? 8) as int;
         final cols = (data['cols'] ?? 8) as int;
-        final list = (data['data'] as List)
-            .map((e) => (e as num).toDouble())
-            .toList();
+        final list = (data['data'] as List).map((e) => (e as num).toDouble()).toList();
 
         if (list.length != rows * cols) {
           return const Center(child: Text('Invalid heatmap shape'));
@@ -115,19 +127,16 @@ class HeatmapScreen extends StatelessWidget {
 
         final minVal = list.reduce(math.min);
         final maxVal = list.reduce(math.max);
-        final range =
-            (maxVal - minVal).abs() < 1e-9 ? 1.0 : (maxVal - minVal);
+        final range = (maxVal - minVal).abs() < 1e-9 ? 1.0 : (maxVal - minVal);
 
+        
         Color colorFor(double v) {
           final t = ((v - minVal) / range).clamp(0.0, 1.0);
-          if (t < 0.33) {
-            final k = t / 0.33;
-            return Color.lerp(Colors.blue, Colors.green, k)!;
-          } else if (t < 0.66) {
-            final k = (t - 0.33) / 0.33;
+          if (t < 0.5) {
+            final k = t / 0.5; // 0..1
             return Color.lerp(Colors.green, Colors.yellow, k)!;
           } else {
-            final k = (t - 0.66) / 0.34;
+            final k = (t - 0.5) / 0.5;
             return Color.lerp(Colors.yellow, Colors.red, k)!;
           }
         }
@@ -148,18 +157,21 @@ class HeatmapScreen extends StatelessWidget {
             const SizedBox(height: 8),
             Expanded(
               child: Center(
-                child: AspectRatio(
-                  aspectRatio: cols / rows,
-                  child: GridView.builder(
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: cols,
-                      mainAxisSpacing: 1,
-                      crossAxisSpacing: 1,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: AspectRatio(
+                    aspectRatio: cols / rows, // this will be 24/32 once data is 32x24
+                    child: GridView.builder(
+                      padding: EdgeInsets.zero,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: cols,
+                        mainAxisSpacing: 0,   // no grid lines
+                        crossAxisSpacing: 0,  // no grid lines
+                      ),
+                      itemCount: list.length,
+                      itemBuilder: (_, i) => Container(color: colorFor(list[i])),
                     ),
-                    itemCount: list.length,
-                    itemBuilder: (_, i) =>
-                        Container(color: colorFor(list[i])),
                   ),
                 ),
               ),
@@ -217,7 +229,7 @@ class SettingsPage extends StatelessWidget {
           value: true,
           onChanged: null, // wire later
           title: Text('Dark Mode'),
-          subtitle: Text('Coming soon'),
+          subtitle: Text('Forced in this build'),
         ),
         ListTile(
           leading: Icon(Icons.info_outline),

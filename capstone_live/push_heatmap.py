@@ -1,33 +1,34 @@
-import os, time, random
 from datetime import datetime
+import time, random
 from google.cloud import firestore
+from google.oauth2 import service_account
 
-# Path to your Firebase service account key file
-os.environ["GOOGLE_APPLICATION_CREDENTIALS"] = "/Users/max/keys/gymsight-admin.json"
+KEY_PATH = "/Users/max/keys/gymsight-admin.json"   # <- your service account file
+PROJECT_ID = "gymsight-34788"
 
-db = firestore.Client()
-doc = db.collection("heatmap").document("current")
+creds = service_account.Credentials.from_service_account_file(KEY_PATH)
+db = firestore.Client(project=PROJECT_ID, credentials=creds)
 
 ROWS, COLS = 8, 8
 
 def make_frame(tick: int):
-    frame = []
+    vals = []
     for r in range(ROWS):
         for c in range(COLS):
-            # random heat values with a “moving hotspot”
-            val = 50 + 40 * random.random() + 10 * (1 if (r + c + tick) % 7 == 0 else 0)
-            frame.append(round(val, 2))
-    return frame
+            v = 50 + 40*random.random() + 10*((r + c + tick) % 7 == 0)
+            vals.append(round(float(v), 2))
+    return vals
 
 if __name__ == "__main__":
-    for t in range(300):  # stream 300 frames (~5 min)
+    doc = db.collection("heatmap").document("current")
+    for t in range(300):
         payload = {
             "rows": ROWS,
             "cols": COLS,
             "data": make_frame(t),
             "ts": datetime.utcnow().isoformat() + "Z",
-            "source": "python_admin"
+            "source": "python_admin",
         }
         doc.set(payload)
-        print(f"🔥 pushed frame {t}")
+        print("pushed frame", t)
         time.sleep(1.5)

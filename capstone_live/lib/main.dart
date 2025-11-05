@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'firebase_options.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'screens/login_screen.dart';
 
 // Screens
 import 'screens/home_screen.dart';
@@ -10,7 +12,12 @@ import 'screens/settings_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+
+  // Only initialize if it isn't already (prevents duplicate-init crash)
+  if (Firebase.apps.isEmpty) {
+    await Firebase.initializeApp(); // <-- NO OPTIONS HERE
+  }
+
   runApp(const GymSightApp());
 }
 
@@ -29,7 +36,29 @@ class GymSightApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
       ),
-      home: const RootScaffold(),
+      home: const AuthGate(),
+    );
+  }
+}
+
+class AuthGate extends StatelessWidget {
+  const AuthGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<User?>(
+      stream: FirebaseAuth.instance.authStateChanges(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasData) {
+          return const HomeScreen(); // User is signed in
+        }
+        return const LoginScreen(); // Not signed in
+      },
     );
   }
 }

@@ -1,92 +1,104 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final int rows = 8;
+  final int cols = 8;
+  late List<double> values;
+  late math.Random rng;
+  Timer? timer;
+
+  @override
+  void initState() {
+    super.initState();
+    rng = math.Random();
+    _generateNewHeatmap();
+
+    // UPDATE EVERY 2 SECONDS
+    timer = Timer.periodic(const Duration(seconds: 2), (_) {
+      _generateNewHeatmap();
+    });
+  }
+
+  void _generateNewHeatmap() {
+    values = List.generate(rows * cols, (_) => rng.nextDouble() * 100);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final docRef = FirebaseFirestore.instance.collection('heatmap').doc('current');
+    final minVal = values.reduce(math.min);
+    final maxVal = values.reduce(math.max);
+    final range = (maxVal - minVal).abs() < 1e-9 ? 1.0 : (maxVal - minVal);
 
-    return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-      stream: docRef.snapshots(),
-      builder: (context, snap) {
-        if (snap.hasError) {
-          return const Center(child: Text('Error loading heatmap'));
-        }
-        if (!snap.hasData || !snap.data!.exists) {
-          return const Center(child: Text('Waiting for heatmap...'));
-        }
+    Color colorFor(double v) {
+      final t = ((v - minVal) / range).clamp(0.0, 1.0);
+      if (t < 0.5) {
+        final k = t / 0.5;
+        return Color.lerp(Colors.green, Colors.yellow, k)!;
+      } else {
+        final k = (t - 0.5) / 0.5;
+        return Color.lerp(Colors.yellow, Colors.red, k)!;
+      }
+    }
 
-        final data = snap.data!.data()!;
-        final rows = (data['rows'] ?? 8) as int;
-        final cols = (data['cols'] ?? 8) as int;
-        final list = (data['data'] as List).map((e) => (e as num).toDouble()).toList();
-
-        if (list.length != rows * cols) {
-          return const Center(child: Text('Invalid heatmap shape'));
-        }
-
-        final minVal = list.reduce(math.min);
-        final maxVal = list.reduce(math.max);
-        final range = (maxVal - minVal).abs() < 1e-9 ? 1.0 : (maxVal - minVal);
-
-        Color colorFor(double v) {
-          final t = ((v - minVal) / range).clamp(0.0, 1.0);
-          if (t < 0.5) {
-            final k = t / 0.5;
-            return Color.lerp(Colors.green, Colors.yellow, k)!;
-          } else {
-            final k = (t - 0.5) / 0.5;
-            return Color.lerp(Colors.yellow, Colors.red, k)!;
-          }
-        }
-
-        return Column(
-          children: [
-            const SizedBox(height: 8),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text('min: ${minVal.toStringAsFixed(2)}'),
-                  Text('max: ${maxVal.toStringAsFixed(2)}'),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: Center(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: AspectRatio(
-                    aspectRatio: cols / rows,
-                    child: GridView.builder(
-                      padding: EdgeInsets.zero,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: cols,
-                      ),
-                      itemCount: list.length,
-                      itemBuilder: (_, i) => Container(color: colorFor(list[i])),
-                    ),
+    return Column(
+      children: [
+        const SizedBox(height: 8),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text('min: ${minVal.toStringAsFixed(2)}'),
+              Text('max: ${maxVal.toStringAsFixed(2)}'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: Center(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: AspectRatio(
+                aspectRatio: cols / rows,
+                child: GridView.builder(
+                  padding: EdgeInsets.zero,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: cols,
+                  ),
+                  itemCount: values.length,
+                  itemBuilder: (_, i) => AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    color: colorFor(values[i]),
                   ),
                 ),
               ),
             ),
-            const SizedBox(height: 4),
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Last update: ${data['ts'] ?? ''}',
-                style: const TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-            ),
-          ],
-        );
-      },
+          ),
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Auto-updating every 2 seconds (local demo mode)',
+          style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 }

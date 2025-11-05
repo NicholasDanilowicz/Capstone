@@ -55,7 +55,7 @@ class AuthGate extends StatelessWidget {
           );
         }
         if (snapshot.hasData) {
-          return const HomeScreen(); // User is signed in
+          return const RootScaffold(); // User is signed in
         }
         return const LoginScreen(); // Not signed in
       },

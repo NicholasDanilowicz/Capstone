@@ -10,7 +10,7 @@ class ProfileScreen extends StatelessWidget {
       children: const [
         ListTile(
           leading: CircleAvatar(child: Icon(Icons.person)),
-          title: Text('Max Grant'),
+          title: Text('cash app wizard'),
           subtitle: Text('GymSight user'),
         ),
         Divider(),
@@ -22,7 +22,7 @@ class ProfileScreen extends StatelessWidget {
         ListTile(
           leading: Icon(Icons.email),
           title: Text('Email'),
-          subtitle: Text('max@example.com'),
+          subtitle: Text('northkoreanairlines@gmail.com'),
         ),
       ],
     );

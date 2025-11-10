@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'select_gym_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -10,6 +11,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  String? selectedGym; // <-- stores selected gym name
+
   final int rows = 8;
   final int cols = 8;
   late List<double> values;
@@ -24,7 +27,9 @@ class _HomeScreenState extends State<HomeScreen> {
 
     // UPDATE EVERY 2 SECONDS
     timer = Timer.periodic(const Duration(seconds: 2), (_) {
-      _generateNewHeatmap();
+      if (selectedGym != null) {
+        _generateNewHeatmap();
+      }
     });
   }
 
@@ -41,6 +46,35 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // If no gym selected yet → ask user to select one
+    if (selectedGym == null) {
+      return Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text(
+              "Select a gym to view the heatmap!",
+              style: TextStyle(fontSize: 18),
+            ),
+            const SizedBox(height: 16),
+            ElevatedButton(
+              onPressed: () async {
+                final result = await Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => SelectGymScreen()),
+                );
+                if (result != null) {
+                  setState(() => selectedGym = result as String);
+                }
+              },
+              child: const Text("Select Gym"),
+            ),
+          ],
+        ),
+      );
+    }
+
+    // If gym selected → show live heatmap
     final minVal = values.reduce(math.min);
     final maxVal = values.reduce(math.max);
     final range = (maxVal - minVal).abs() < 1e-9 ? 1.0 : (maxVal - minVal);
@@ -58,18 +92,14 @@ class _HomeScreenState extends State<HomeScreen> {
 
     return Column(
       children: [
-        const SizedBox(height: 8),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text('min: ${minVal.toStringAsFixed(2)}'),
-              Text('max: ${maxVal.toStringAsFixed(2)}'),
-            ],
-          ),
+        const SizedBox(height: 12),
+        Text(
+          "$selectedGym - Live Heatmap",
+          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
         ),
         const SizedBox(height: 8),
+
+        // Heatmap grid
         Expanded(
           child: Center(
             child: ClipRRect(
@@ -92,10 +122,26 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 12),
+
+        const SizedBox(height: 10),
         const Text(
-          'Auto-updating every 2 seconds (local demo mode)',
+          "Auto-updating every 2 seconds (local demo mode)",
           style: TextStyle(fontSize: 12, color: Colors.grey),
+        ),
+        const SizedBox(height: 12),
+
+        // Change gym button
+        ElevatedButton(
+          onPressed: () async {
+            final result = await Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => SelectGymScreen()),
+            );
+            if (result != null) {
+              setState(() => selectedGym = result as String);
+            }
+          },
+          child: const Text("Change Gym"),
         ),
         const SizedBox(height: 12),
       ],

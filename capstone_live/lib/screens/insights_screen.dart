@@ -15,13 +15,19 @@ class _InsightsScreenState extends State<InsightsScreen> {
   late List<double> _data;
 
   int _currentPeople = 0;
-  late String _lastScan;
+  late DateTime _lastScanTime;
   late String _trend;
 
   @override
   void initState() {
     super.initState();
     _generateFakeData();
+  }
+
+  String _timeAgo(DateTime t) {
+    final diff = DateTime.now().difference(t);
+    if (diff.inMinutes < 1) return "${diff.inSeconds}s ago";
+    return "${diff.inMinutes}m ago";
   }
 
   void _generateFakeData() {
@@ -39,16 +45,32 @@ class _InsightsScreenState extends State<InsightsScreen> {
     }
 
     _data = List.generate(count, (_) => random.nextInt(50) + 10.0);
+
     _currentPeople = random.nextInt(40) + 1;
-    _lastScan = DateTime.now()
-        .subtract(Duration(minutes: random.nextInt(15)))
-        .toString()
-        .split('.')[0];
+    _lastScanTime = DateTime.now().subtract(Duration(minutes: random.nextInt(15)));
 
     final avg = _data.reduce((a, b) => a + b) / _data.length;
     _trend = _currentPeople > avg ? 'Busier than usual' : 'Emptier than usual';
 
     setState(() {});
+  }
+
+  String _labelForIndex(int index) {
+    if (_selectedRange == '24h') {
+      int hoursAgo = _data.length - 1 - index;
+      return hoursAgo == 0 ? "now" : "${hoursAgo}h ago";
+    }
+
+    if (_selectedRange == 'week') {
+      DateTime today = DateTime.now();
+      DateTime day = today.subtract(Duration(days: (_data.length - 1 - index)));
+      const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+      return weekdays[day.weekday % 7];
+    }
+
+    // month
+    int daysAgo = _data.length - 1 - index;
+    return daysAgo == 0 ? "today" : "${daysAgo}d ago";
   }
 
   List<BarChartGroupData> _buildBarGroups() {
@@ -60,8 +82,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
           BarChartRodData(
             toY: _data[i],
             color: Colors.deepPurpleAccent,
-            width: 14,
-            borderRadius: BorderRadius.circular(4),
+            width: 20,
+            borderRadius: BorderRadius.circular(6),
           ),
         ],
       ),
@@ -73,9 +95,8 @@ class _InsightsScreenState extends State<InsightsScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        // Row of stat cards
+        // Stats row
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           children: [
             Expanded(
               child: StatCard(
@@ -84,13 +105,15 @@ class _InsightsScreenState extends State<InsightsScreen> {
                 icon: Icons.people,
               ),
             ),
+            const SizedBox(width: 10),
             Expanded(
               child: StatCard(
                 title: 'Last Scan',
-                value: _lastScan.split(' ')[1],
+                value: _timeAgo(_lastScanTime),
                 icon: Icons.schedule,
               ),
             ),
+            const SizedBox(width: 10),
             Expanded(
               child: StatCard(
                 title: _trend,
@@ -102,12 +125,14 @@ class _InsightsScreenState extends State<InsightsScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 20),
 
-        // Toggle buttons
+        const SizedBox(height: 24),
+
+        // Toggle range buttons
         Center(
           child: ToggleButtons(
             borderRadius: BorderRadius.circular(12),
+            constraints: const BoxConstraints(minWidth: 90, minHeight: 40),
             isSelected: [
               _selectedRange == '24h',
               _selectedRange == 'week',
@@ -120,64 +145,42 @@ class _InsightsScreenState extends State<InsightsScreen> {
               });
             },
             children: const [
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Text('Last 24h'),
-              ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Text('Last Week'),
-              ),
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: 16),
-                child: Text('Last Month'),
-              ),
+              Text('24h'),
+              Text('Week'),
+              Text('Month'),
             ],
           ),
         ),
-        const SizedBox(height: 24),
 
-        // Bar chart
+        const SizedBox(height: 30),
+
+        // Clean chart
         SizedBox(
-          height: 300,
+          height: 280,
           child: BarChart(
             BarChartData(
-              alignment: BarChartAlignment.spaceAround,
               barGroups: _buildBarGroups(),
-              titlesData: FlTitlesData(
-                leftTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    reservedSize: 40,
-                    getTitlesWidget: (v, meta) => Text(
-                      v.toInt().toString(),
-                      style: const TextStyle(fontSize: 10, color: Colors.grey),
-                    ),
-                  ),
-                ),
-                bottomTitles: AxisTitles(
-                  sideTitles: SideTitles(
-                    showTitles: true,
-                    getTitlesWidget: (v, meta) {
-                      final idx = v.toInt();
-                      if (_selectedRange == '24h') return Text('${idx}h');
-                      if (_selectedRange == 'week') return Text('D${idx + 1}');
-                      return Text('${idx + 1}');
-                    },
-                  ),
-                ),
-              ),
               borderData: FlBorderData(show: false),
-              gridData: const FlGridData(show: true),
+              gridData: const FlGridData(show: false),
+              titlesData: const FlTitlesData(
+                leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+                rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
+              ),
               barTouchData: BarTouchData(
                 enabled: true,
                 touchTooltipData: BarTouchTooltipData(
+                  tooltipRoundedRadius: 10,
                   getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                    final timeLabel = _labelForIndex(group.x);
+                    final count = rod.toY.toStringAsFixed(0);
                     return BarTooltipItem(
-                      'Count: ${rod.toY.toStringAsFixed(0)}',
+                      "$timeLabel\n$count people",
                       const TextStyle(
                         color: Colors.white,
                         fontWeight: FontWeight.bold,
+                        fontSize: 14,
                       ),
                     );
                   },

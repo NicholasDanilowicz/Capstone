@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'select_gym_screen.dart';
+import 'profile_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -50,33 +51,120 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        ListTile(
-          leading: const Icon(Icons.location_on_outlined),
-          title: const Text('Selected Gym'),
-          subtitle: Text(selectedGym ?? "None selected"),
-          onTap: _chooseGym,
+    return CustomScrollView(
+      slivers: [
+        const SliverPadding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+          sliver: SliverToBoxAdapter(child: ProfileSummaryCard()),
         ),
-        const Divider(),
-        const ListTile(
-          leading: Icon(Icons.notifications_active_outlined),
-          title: Text('Notifications'),
-          subtitle: Text('Coming soon'),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                _QuickStatChip(
+                  icon: Icons.local_fire_department,
+                  label: 'Weekly Visits',
+                  value: '5',
+                ),
+                _QuickStatChip(
+                  icon: Icons.timer_outlined,
+                  label: 'Avg Session',
+                  value: '54m',
+                ),
+                _QuickStatChip(
+                  icon: Icons.star_outline,
+                  label: 'Streak',
+                  value: '8 days',
+                ),
+              ],
+            ),
+          ),
         ),
-        const ListTile(
-          leading: Icon(Icons.info_outline),
-          title: Text('About'),
-          subtitle: Text('GymSight v0.1'),
-        ),
-        const SizedBox(height: 24),
-        ListTile(
-          leading: const Icon(Icons.logout, color: Colors.redAccent),
-          title: const Text('Log Out', style: TextStyle(color: Colors.redAccent)),
-          onTap: _confirmLogout,
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.location_on_outlined),
+                  title: const Text('Selected Gym'),
+                  subtitle: Text(selectedGym ?? 'None selected'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: _chooseGym,
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.notifications_active_outlined),
+                  title: Text('Notifications'),
+                  subtitle: Text('Coming soon'),
+                ),
+              ),
+              const SizedBox(height: 12),
+              const Card(
+                child: ListTile(
+                  leading: Icon(Icons.info_outline),
+                  title: Text('About'),
+                  subtitle: Text('GymSight v0.1'),
+                ),
+              ),
+              const SizedBox(height: 24),
+              Card(
+                color: Colors.red.withValues(alpha: 0.08),
+                child: ListTile(
+                  leading: const Icon(Icons.logout, color: Colors.redAccent),
+                  title: const Text('Log Out', style: TextStyle(color: Colors.redAccent)),
+                  onTap: _confirmLogout,
+                ),
+              ),
+            ]),
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _QuickStatChip extends StatelessWidget {
+  const _QuickStatChip({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 110,
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF0F1F31),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: Colors.cyanAccent, size: 18),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 12, color: Colors.white70),
+          ),
+        ],
+      ),
     );
   }
 }

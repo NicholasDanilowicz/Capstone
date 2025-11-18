@@ -1,195 +1,299 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
-import 'package:fl_chart/fl_chart.dart';
-import 'package:capstone_live/widgets/stat_card.dart';
 
-class InsightsScreen extends StatefulWidget {
-  const InsightsScreen({super.key});
+import '../data/heatmap_service.dart';
+
+class InsightsScreen extends StatelessWidget {
+  const InsightsScreen({super.key, this.focusZoneId, this.showBackButton = false});
+
+  final String? focusZoneId;
+  final bool showBackButton;
 
   @override
-  State<InsightsScreen> createState() => _InsightsScreenState();
+  Widget build(BuildContext context) {
+    return StreamBuilder<HeatmapSnapshot>(
+      stream: HeatmapService.instance.stream,
+      builder: (context, snapshot) {
+        final sections = snapshot.data?.sections ?? const [];
+        final sectionMap = {for (final zone in sections) zone.id: zone};
+        final resolvedZones = HeatmapService.instance.regions
+            .map(
+              (region) => _ZoneCardData(
+                status: sectionMap[region.id] ??
+                    ZoneStatus(
+                      id: region.id,
+                      label: region.label,
+                      occupancy: 0,
+                      level: ActivityLevel.idle,
+                      history: const [],
+                      uptime: 0,
+                    ),
+                awaiting: !sectionMap.containsKey(region.id),
+                highlighted: focusZoneId != null && region.id == focusZoneId,
+              ),
+            )
+            .toList(growable: true);
+
+        if (focusZoneId != null) {
+          resolvedZones.sort((a, b) {
+            final aMatch = a.highlighted ? 0 : 1;
+            final bMatch = b.highlighted ? 0 : 1;
+            return aMatch.compareTo(bMatch);
+          });
+        }
+
+        final headerTheme = Theme.of(context).textTheme;
+
+        final header = Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            if (showBackButton) ...[
+              IconButton(
+                alignment: Alignment.centerLeft,
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(Icons.arrow_back_ios_new_rounded, color: Colors.white),
+              ),
+              const SizedBox(height: 4),
+            ],
+            Text(
+              'Equipment Status',
+              style: headerTheme.headlineSmall?.copyWith(
+                color: Colors.white,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Live IR zones are mapped to each training area so you can spot congestion immediately.',
+              style: headerTheme.bodyMedium?.copyWith(color: Colors.white70),
+            ),
+            const SizedBox(height: 20),
+          ],
+        );
+
+        final body = SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              header,
+              for (final zone in resolvedZones) ...[
+                _ZoneStatusCard(
+                  zone: zone.status,
+                  awaiting: zone.awaiting,
+                  highlighted: zone.highlighted,
+                ),
+                const SizedBox(height: 14),
+              ],
+            ],
+          ),
+        );
+
+        if (showBackButton) {
+          return Scaffold(
+            backgroundColor: const Color(0xFF030B17),
+            body: body,
+          );
+        }
+
+        return body;
+      },
+    );
+  }
 }
 
-class _InsightsScreenState extends State<InsightsScreen> {
-  String _selectedRange = '24h';
-  late List<double> _data;
+class _ZoneStatusCard extends StatelessWidget {
+  const _ZoneStatusCard({
+    required this.zone,
+    this.awaiting = false,
+    this.highlighted = false,
+  });
 
-  int _currentPeople = 0;
-  late DateTime _lastScanTime;
-  late String _trend;
+  final ZoneStatus zone;
+  final bool awaiting;
+  final bool highlighted;
 
   @override
-  void initState() {
-    super.initState();
-    _generateFakeData();
+  Widget build(BuildContext context) {
+    final statusColor = awaiting ? Colors.white54 : _levelColor(zone.level);
+    final history = zone.history.isEmpty
+        ? List<ActivityLevel>.filled(30, ActivityLevel.idle)
+        : (zone.history.length > 60
+            ? zone.history.sublist(zone.history.length - 60)
+            : zone.history);
+
+    return Card(
+      color: const Color(0xFF081628),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: highlighted
+            ? const BorderSide(color: Color(0xFF5BE7C4), width: 1.4)
+            : BorderSide.none,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final label = Text(
+                  zone.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                );
+                final pill = _StatusPill(
+                  statusColor: statusColor,
+                  awaiting: awaiting,
+                  level: zone.level,
+                );
+
+                if (constraints.maxWidth < 360) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      label,
+                      const SizedBox(height: 10),
+                      pill,
+                    ],
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: label),
+                    const SizedBox(width: 12),
+                    pill,
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 12),
+            Text(
+              awaiting
+                  ? 'Awaiting live scan'
+                  : '${zone.occupancy.toStringAsFixed(0)}% active load',
+              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w500),
+            ),
+            Text(
+              awaiting
+                  ? 'Latest sweep will populate this zone'
+                  : '${zone.uptime.toStringAsFixed(2)}% uptime across latest scans',
+              style: const TextStyle(color: Colors.white60),
+            ),
+            const SizedBox(height: 16),
+            _HistoryBar(history: history, accent: statusColor),
+          ],
+        ),
+      ),
+    );
   }
+}
 
-  String _timeAgo(DateTime t) {
-    final diff = DateTime.now().difference(t);
-    if (diff.inMinutes < 1) return "${diff.inSeconds}s ago";
-    return "${diff.inMinutes}m ago";
-  }
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({
+    required this.statusColor,
+    required this.awaiting,
+    required this.level,
+  });
 
-  void _generateFakeData() {
-    final random = Random();
-    int count;
-    switch (_selectedRange) {
-      case 'week':
-        count = 7;
-        break;
-      case 'month':
-        count = 30;
-        break;
-      default:
-        count = 24;
-    }
+  final Color statusColor;
+  final bool awaiting;
+  final ActivityLevel level;
 
-    _data = List.generate(count, (_) => random.nextInt(50) + 10.0);
-
-    _currentPeople = random.nextInt(40) + 1;
-    _lastScanTime = DateTime.now().subtract(Duration(minutes: random.nextInt(15)));
-
-    final avg = _data.reduce((a, b) => a + b) / _data.length;
-    _trend = _currentPeople > avg ? 'Busier than usual' : 'Emptier than usual';
-
-    setState(() {});
-  }
-
-  String _labelForIndex(int index) {
-    if (_selectedRange == '24h') {
-      int hoursAgo = _data.length - 1 - index;
-      return hoursAgo == 0 ? "now" : "${hoursAgo}h ago";
-    }
-
-    if (_selectedRange == 'week') {
-      DateTime today = DateTime.now();
-      DateTime day = today.subtract(Duration(days: (_data.length - 1 - index)));
-      const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      return weekdays[day.weekday % 7];
-    }
-
-    // month
-    int daysAgo = _data.length - 1 - index;
-    return daysAgo == 0 ? "today" : "${daysAgo}d ago";
-  }
-
-  List<BarChartGroupData> _buildBarGroups() {
-    return List.generate(
-      _data.length,
-      (i) => BarChartGroupData(
-        x: i,
-        barRods: [
-          BarChartRodData(
-            toY: _data[i],
-            color: Colors.deepPurpleAccent,
-            width: 20,
-            borderRadius: BorderRadius.circular(6),
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: statusColor.withOpacity(0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: statusColor.withOpacity(0.4)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.circle, size: 8, color: statusColor),
+          const SizedBox(width: 6),
+          Text(
+            awaiting ? 'Awaiting data' : _levelLabel(level),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: statusColor, fontWeight: FontWeight.w600),
           ),
         ],
       ),
     );
   }
+}
+
+class _ZoneCardData {
+  const _ZoneCardData({
+    required this.status,
+    required this.awaiting,
+    required this.highlighted,
+  });
+
+  final ZoneStatus status;
+  final bool awaiting;
+  final bool highlighted;
+}
+
+class _HistoryBar extends StatelessWidget {
+  const _HistoryBar({required this.history, required this.accent});
+
+  final List<ActivityLevel> history;
+  final Color accent;
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        // Stats row
-        Row(
-          children: [
-            Expanded(
-              child: StatCard(
-                title: 'Current People',
-                value: '$_currentPeople',
-                icon: Icons.people,
+    final colors = history.map(_levelColor).toList(growable: false);
+    return SizedBox(
+      height: 38,
+      child: Row(
+        children: List.generate(colors.length, (index) {
+          final color = colors[index];
+          return Expanded(
+            child: Container(
+              margin: EdgeInsets.only(right: index == colors.length - 1 ? 0 : 2),
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(2),
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: StatCard(
-                title: 'Last Scan',
-                value: _timeAgo(_lastScanTime),
-                icon: Icons.schedule,
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: StatCard(
-                title: _trend,
-                value: '',
-                icon: _trend.contains('Busier')
-                    ? Icons.trending_up
-                    : Icons.trending_down,
-              ),
-            ),
-          ],
-        ),
-
-        const SizedBox(height: 24),
-
-        // Toggle range buttons
-        Center(
-          child: ToggleButtons(
-            borderRadius: BorderRadius.circular(12),
-            constraints: const BoxConstraints(minWidth: 90, minHeight: 40),
-            isSelected: [
-              _selectedRange == '24h',
-              _selectedRange == 'week',
-              _selectedRange == 'month',
-            ],
-            onPressed: (index) {
-              setState(() {
-                _selectedRange = ['24h', 'week', 'month'][index];
-                _generateFakeData();
-              });
-            },
-            children: const [
-              Text('24h'),
-              Text('Week'),
-              Text('Month'),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 30),
-
-        // Clean chart
-        SizedBox(
-          height: 280,
-          child: BarChart(
-            BarChartData(
-              barGroups: _buildBarGroups(),
-              borderData: FlBorderData(show: false),
-              gridData: const FlGridData(show: false),
-              titlesData: const FlTitlesData(
-                leftTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                bottomTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                topTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-                rightTitles: AxisTitles(sideTitles: SideTitles(showTitles: false)),
-              ),
-              barTouchData: BarTouchData(
-                enabled: true,
-                touchTooltipData: BarTouchTooltipData(
-                  tooltipRoundedRadius: 10,
-                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
-                    final timeLabel = _labelForIndex(group.x);
-                    final count = rod.toY.toStringAsFixed(0);
-                    return BarTooltipItem(
-                      "$timeLabel\n$count people",
-                      const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.bold,
-                        fontSize: 14,
-                      ),
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
+          );
+        }),
+      ),
     );
+  }
+}
+
+Color _levelColor(ActivityLevel level) {
+  switch (level) {
+    case ActivityLevel.idle:
+      return const Color(0xFF4CAF50);
+    case ActivityLevel.steady:
+      return const Color(0xFFFFC107);
+    case ActivityLevel.elevated:
+      return const Color(0xFFFF9800);
+    case ActivityLevel.saturated:
+      return const Color(0xFFD32F2F);
+  }
+}
+
+String _levelLabel(ActivityLevel level) {
+  switch (level) {
+    case ActivityLevel.idle:
+      return 'Operational';
+    case ActivityLevel.steady:
+      return 'Moderate';
+    case ActivityLevel.elevated:
+      return 'Busy';
+    case ActivityLevel.saturated:
+      return 'Over capacity';
   }
 }

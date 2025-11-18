@@ -5,26 +5,49 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: const [
-        ListTile(
-          leading: CircleAvatar(child: Icon(Icons.person)),
-          title: Text('cash app wizard'),
-          subtitle: Text('GymSight user'),
+    return const Padding(
+      padding: EdgeInsets.all(16),
+      child: ProfileSummaryCard(),
+    );
+  }
+}
+
+class ProfileSummaryCard extends StatelessWidget {
+  const ProfileSummaryCard({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: const Color(0xFF0D1F32),
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: const [
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: CircleAvatar(radius: 28, child: Icon(Icons.person, size: 30)),
+              title: Text('cash app wizard', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+              subtitle: Text('GymSight user'),
+            ),
+            Divider(),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.badge_outlined),
+              title: Text('Membership'),
+              subtitle: Text('Standard Plan'),
+            ),
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(Icons.email_outlined),
+              title: Text('Email'),
+              subtitle: Text('northkoreanairlines@gmail.com'),
+            ),
+          ],
         ),
-        Divider(),
-        ListTile(
-          leading: Icon(Icons.badge),
-          title: Text('Membership'),
-          subtitle: Text('Standard Plan'),
-        ),
-        ListTile(
-          leading: Icon(Icons.email),
-          title: Text('Email'),
-          subtitle: Text('northkoreanairlines@gmail.com'),
-        ),
-      ],
+      ),
     );
   }
 }

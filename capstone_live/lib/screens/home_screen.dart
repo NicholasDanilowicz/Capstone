@@ -249,6 +249,7 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                         regions: widget.regions,
                         highlightZoneId: _focusedZoneId,
                         zoneStatuses: widget.sections,
+                        drawForeground: false,
                       ),
                     ),
                     if (frame.hasValues || widget.radarPoints.isNotEmpty)
@@ -259,6 +260,14 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                           overlayPoints: widget.radarPoints,
                         ),
                       ),
+                    CustomPaint(
+                      painter: GymLayoutPainter(
+                        regions: widget.regions,
+                        highlightZoneId: _focusedZoneId,
+                        zoneStatuses: widget.sections,
+                        drawBackground: false,
+                      ),
+                    ),
                     if (_focusedZoneId != null &&
                         zoneStatus != null &&
                         _focusAnchor != null)
@@ -695,86 +704,111 @@ class GymLayoutPainter extends CustomPainter {
     required this.regions,
     this.highlightZoneId,
     this.zoneStatuses = const {},
+    this.drawBackground = true,
+    this.drawForeground = true,
   });
 
   final List<ZoneRegion> regions;
   final String? highlightZoneId;
   final Map<String, ZoneStatus> zoneStatuses;
+  final bool drawBackground;
+  final bool drawForeground;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()
-      ..color = const Color(0xFF0C2A3E).withValues(alpha: 0.35)
-      ..strokeWidth = 1;
-
-    const spacing = 32.0;
-    for (double x = 0; x <= size.width; x += spacing) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
-    }
-    for (double y = 0; y <= size.height; y += spacing) {
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
-    }
-
     final geometry = _BlueprintGeometry.fromSize(size, regions);
+    const Color defaultZoneFill = Color(0xFF0A1D31);
 
-    final shellFill = Paint()
-      ..color = const Color(0xFF041322).withValues(alpha: 0.92)
-      ..style = PaintingStyle.fill;
+    if (drawBackground) {
+      final gridPaint = Paint()
+        ..color = const Color(0xFF0C2A3E).withValues(alpha: 0.35)
+        ..strokeWidth = 1;
+
+      const spacing = 32.0;
+      for (double x = 0; x <= size.width; x += spacing) {
+        canvas.drawLine(Offset(x, 0), Offset(x, size.height), gridPaint);
+      }
+      for (double y = 0; y <= size.height; y += spacing) {
+        canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      }
+
+      final shellFill = Paint()
+        ..color = const Color(0xFF041322).withValues(alpha: 0.92)
+        ..style = PaintingStyle.fill;
+      canvas.drawRRect(geometry.shell, shellFill);
+
+      geometry.zoneRects.forEach((id, rect) {
+        final target = RRect.fromRectAndRadius(rect, const Radius.circular(26));
+        final fillPaint = Paint()
+          ..color = defaultZoneFill.withValues(alpha: 0.88)
+          ..style = PaintingStyle.fill;
+        canvas.drawRRect(target, fillPaint);
+      });
+    }
+
+    if (!drawForeground) {
+      return;
+    }
+
     final shellStroke = Paint()
       ..color = const Color(0xFF03070C).withValues(alpha: 0.95)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2;
-
-    canvas.drawRRect(geometry.shell, shellFill);
     canvas.drawRRect(geometry.shell, shellStroke);
 
-    final defaultZoneFill = const Color(0xFF0A1D31).withValues(alpha: 0.88);
     final zoneStroke = Paint()
-      ..color = Colors.black.withValues(alpha: 0.78)
+      ..color = Colors.black
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.4;
+      ..strokeWidth = 2;
     final focusStroke = Paint()
       ..color = Colors.cyanAccent.withValues(alpha: 0.8)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2;
 
-    final regionLookup = {
+    final Map<String, ZoneRegion> regionLookup = {
       for (final region in regions) region.id: region,
     };
 
     geometry.zoneRects.forEach((id, rect) {
       final target = RRect.fromRectAndRadius(rect, const Radius.circular(26));
-      Color levelColor = defaultZoneFill;
-      final fillPaint = Paint()
-        ..color = levelColor
-        ..style = PaintingStyle.fill;
-      canvas.drawRRect(target, fillPaint);
+
       canvas.drawRRect(target, zoneStroke);
+      canvas.drawRRect(
+        target.inflate(4),
+        Paint()
+          ..color = Colors.black.withValues(alpha: 0.55)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 3),
+      );
+      canvas.drawRRect(
+        target.deflate(3),
+        Paint()
+          ..color = const Color(0xFF071021).withValues(alpha: 0.9)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6,
+      );
+
       if (highlightZoneId == id) {
         canvas.drawRRect(target.inflate(2), focusStroke);
       }
 
       final region = regionLookup[id];
       if (region != null) {
-        final vertical = id.startsWith('left_rack') ||
-          id.startsWith('right_rack') ||
-          id.startsWith('center_rack');
         _paintLabel(
           canvas,
           target.outerRect.center,
           region.label,
           target.outerRect.width,
-          _labelColorForBackground(levelColor),
-          vertical: vertical,
+          Colors.white.withValues(alpha: 0.92),
         );
       }
     });
 
     final walkwayPaint = Paint()
-      ..color = const Color(0xFF2A78B3).withValues(alpha: 0.45)
-      ..strokeWidth = 1.2;
+      ..color = Colors.black.withValues(alpha: 0.55)
+      ..strokeWidth = 1.6;
     final shellRect = geometry.shell.outerRect;
-    // Horizontal lane just under dumbbells
     canvas.drawLine(
       Offset(shellRect.left + shellRect.width * 0.04, shellRect.top + shellRect.height * 0.24),
       Offset(shellRect.right - shellRect.width * 0.04, shellRect.top + shellRect.height * 0.24),
@@ -785,7 +819,6 @@ class GymLayoutPainter extends CustomPainter {
       Offset(shellRect.right - shellRect.width * 0.05, shellRect.top + shellRect.height * 0.74),
       walkwayPaint,
     );
-    // Center vertical guideline
     canvas.drawLine(
       Offset(shellRect.center.dx, shellRect.top + shellRect.height * 0.24),
       Offset(shellRect.center.dx, shellRect.bottom - shellRect.height * 0.08),
@@ -798,9 +831,8 @@ class GymLayoutPainter extends CustomPainter {
     Offset center,
     String text,
     double maxWidth,
-    Color color, {
-    bool vertical = false,
-  }) {
+    Color color,
+  ) {
     final span = TextSpan(
       text: text.toUpperCase(),
       style: TextStyle(
@@ -817,31 +849,17 @@ class GymLayoutPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout(maxWidth: layoutWidth);
 
-    if (vertical) {
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.rotate(-math.pi / 2);
-      final offset = Offset(-painter.width / 2, -painter.height / 2);
-      painter.paint(canvas, offset);
-      canvas.restore();
-      return;
-    }
-
     final offset = center - Offset(painter.width / 2, painter.height / 2);
     painter.paint(canvas, offset);
   }
 
-  Color _labelColorForBackground(Color background) {
-    final luminance = background.computeLuminance();
-    if (luminance > 0.45) {
-      return Colors.black.withValues(alpha: 0.85);
-    }
-    return Colors.white.withValues(alpha: 0.95);
-  }
-
   @override
   bool shouldRepaint(covariant GymLayoutPainter oldDelegate) {
-    return oldDelegate.regions != regions || oldDelegate.highlightZoneId != highlightZoneId;
+    return oldDelegate.regions != regions ||
+        oldDelegate.highlightZoneId != highlightZoneId ||
+        oldDelegate.zoneStatuses != zoneStatuses ||
+        oldDelegate.drawBackground != drawBackground ||
+        oldDelegate.drawForeground != drawForeground;
   }
 }
 

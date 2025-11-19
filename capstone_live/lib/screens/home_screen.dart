@@ -1,7 +1,9 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../data/heat_point.dart';
 import '../data/heatmap_service.dart';
+import '../data/radar_service.dart';
 import 'insights_screen.dart';
 
 class HomeScreen extends StatelessWidget {
@@ -12,31 +14,30 @@ class HomeScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: const Color(0xFF030B17),
       body: SafeArea(
+        bottom: false,
         child: Stack(
           children: [
             const Positioned.fill(child: _GradientBackdrop()),
             const Positioned.fill(child: RadarSweepLayer()),
             Positioned.fill(
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: StreamBuilder<HeatmapSnapshot>(
                   stream: HeatmapService.instance.stream,
                   builder: (context, snapshot) {
                     final theme = Theme.of(context);
 
-                    final frame = snapshot.data?.frame;
+                    final frame = snapshot.data?.frame ?? HeatmapFrame.empty();
                     final sections = snapshot.data?.sections ?? const <ZoneStatus>[];
                     final regionLookup = {
                       for (final zone in sections) zone.id: zone,
                     };
-                    final hasValues = frame?.hasValues ?? false;
-                    final rows = frame?.rows ?? 32;
-                    final cols = frame?.cols ?? 24;
-                    final values = hasValues ? frame!.values : null;
-                    final occupancy = frame?.occupancy ?? 0;
+                    final hasValues = frame.hasValues;
+                    final values = hasValues ? frame.values : null;
+                    final occupancy = frame.occupancy;
                     final statusLabel = _statusLabel(occupancy);
-                    final updatedLabel = frame?.updatedAt != null
-                        ? _timeAgo(frame!.updatedAt!)
+                    final updatedLabel = frame.updatedAt != null
+                        ? _timeAgo(frame.updatedAt!)
                         : 'Awaiting feed';
 
                     return Column(
@@ -62,14 +63,19 @@ class HomeScreen extends StatelessWidget {
                           profile: statusLabel,
                           updated: updatedLabel,
                         ),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 4),
                         Expanded(
-                          child: _BlueprintHeatmap(
-                            rows: rows,
-                            cols: cols,
-                            values: values,
-                            regions: HeatmapService.instance.regions,
-                            sections: regionLookup,
+                          child: StreamBuilder<List<HeatPoint>>(
+                            stream: RadarPointService.instance.stream,
+                            builder: (context, radarSnapshot) {
+                              final radarPoints = radarSnapshot.data ?? const <HeatPoint>[];
+                              return _BlueprintHeatmap(
+                                frame: frame,
+                                regions: HeatmapService.instance.regions,
+                                sections: regionLookup,
+                                radarPoints: radarPoints,
+                              );
+                            },
                           ),
                         ),
                         if (!hasValues)
@@ -80,13 +86,6 @@ class HomeScreen extends StatelessWidget {
                               style: theme.textTheme.bodySmall?.copyWith(color: Colors.white60),
                             ),
                           ),
-                        if (sections.isNotEmpty) ...[
-                          const SizedBox(height: 14),
-                          _RadarLegend(
-                            regions: HeatmapService.instance.regions,
-                            sections: regionLookup,
-                          ),
-                        ],
                       ],
                     );
                   },
@@ -102,7 +101,7 @@ class HomeScreen extends StatelessWidget {
   static String _statusLabel(double occupancy) {
     if (occupancy >= 75) return 'Busy';
     if (occupancy >= 40) return 'Moderate';
-    if (occupancy > 0) return 'Chill';
+    if (occupancy > 0) return 'Calm';
     return 'Idle';
   }
 
@@ -117,18 +116,16 @@ class HomeScreen extends StatelessWidget {
 
 class _BlueprintHeatmap extends StatefulWidget {
   const _BlueprintHeatmap({
-    required this.rows,
-    required this.cols,
-    required this.values,
+    required this.frame,
     required this.regions,
     required this.sections,
+    required this.radarPoints,
   });
 
-  final int rows;
-  final int cols;
-  final List<double>? values;
+  final HeatmapFrame frame;
   final List<ZoneRegion> regions;
   final Map<String, ZoneStatus> sections;
+  final List<HeatPoint> radarPoints;
 
   @override
   State<_BlueprintHeatmap> createState() => _BlueprintHeatmapState();
@@ -208,25 +205,20 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
 
   @override
   Widget build(BuildContext context) {
-    final safeRows = widget.rows <= 0 ? 1 : widget.rows;
-    final safeCols = widget.cols <= 0 ? 1 : widget.cols;
-    final aspectRatio = safeCols / safeRows;
+    final frame = widget.frame;
 
-    return Center(
-      child: AspectRatio(
-        aspectRatio: aspectRatio,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(28),
-            border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.18), width: 1.2),
-            color: Colors.black.withValues(alpha: 0.35),
-            boxShadow: const [
-              BoxShadow(color: Colors.black54, blurRadius: 30, spreadRadius: -10),
-            ],
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final sceneSize = Size(constraints.maxWidth, constraints.maxHeight);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(28),
+        border: Border.all(color: Colors.cyanAccent.withValues(alpha: 0.18), width: 1.2),
+        color: Colors.black.withValues(alpha: 0.35),
+        boxShadow: const [
+          BoxShadow(color: Colors.black54, blurRadius: 30, spreadRadius: -10),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final sceneSize = Size(constraints.maxWidth, constraints.maxHeight);
               final regionLookup = {
                 for (final region in widget.regions) region.id: region,
               };
@@ -240,7 +232,7 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                         label: regionLookup[_focusedZoneId!]!.label,
                         occupancy: 0,
                         level: ActivityLevel.idle,
-                        history: const [],
+                        history: const <ZoneHistorySample>[],
                         uptime: 100,
                       );
               }
@@ -259,13 +251,12 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                         zoneStatuses: widget.sections,
                       ),
                     ),
-                    if (widget.values != null)
+                    if (frame.hasValues || widget.radarPoints.isNotEmpty)
                       CustomPaint(
                         painter: HeatmapPainter(
-                          values: widget.values!,
-                          rows: widget.rows,
-                          cols: widget.cols,
+                          frame: frame,
                           regions: widget.regions,
+                          overlayPoints: widget.radarPoints,
                         ),
                       ),
                     if (_focusedZoneId != null &&
@@ -299,25 +290,23 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                 ),
               );
 
-              final interactiveChild = GestureDetector(
-                behavior: HitTestBehavior.deferToChild,
-                onTapUp: (details) => _handleTap(details.localPosition, sceneSize),
-                child: content,
-              );
+          final interactiveChild = GestureDetector(
+            behavior: HitTestBehavior.deferToChild,
+            onTapUp: (details) => _handleTap(details.localPosition, sceneSize),
+            child: content,
+          );
 
-              return InteractiveViewer(
-                transformationController: _transform,
-                minScale: 0.9,
-                maxScale: 2.4,
-                boundaryMargin: const EdgeInsets.symmetric(horizontal: 48, vertical: 48),
-                clipBehavior: Clip.none,
-                onInteractionStart: _handleInteractionStart,
-                onInteractionEnd: _handleInteractionEnd,
-                child: interactiveChild,
-              );
-            },
-          ),
-        ),
+          return InteractiveViewer(
+            transformationController: _transform,
+            minScale: 0.9,
+            maxScale: 2.4,
+            boundaryMargin: const EdgeInsets.symmetric(horizontal: 48, vertical: 48),
+            clipBehavior: Clip.none,
+            onInteractionStart: _handleInteractionStart,
+            onInteractionEnd: _handleInteractionEnd,
+            child: interactiveChild,
+          );
+        },
       ),
     );
   }
@@ -365,9 +354,9 @@ class _StatusBar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
       decoration: BoxDecoration(
-        color: Colors.black.withOpacity(0.18),
+        color: Colors.black.withValues(alpha: 0.18),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white.withOpacity(0.06)),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.06)),
       ),
       child: Row(
         children: [
@@ -459,68 +448,7 @@ class _StatusDivider extends StatelessWidget {
       width: 1,
       height: 22,
       margin: const EdgeInsets.symmetric(horizontal: 8),
-      color: Colors.white24.withOpacity(0.35),
-    );
-  }
-}
-
-class _RadarLegend extends StatelessWidget {
-  const _RadarLegend({required this.regions, required this.sections});
-
-  final List<ZoneRegion> regions;
-  final Map<String, ZoneStatus> sections;
-
-  @override
-  Widget build(BuildContext context) {
-    return Wrap(
-      spacing: 10,
-      runSpacing: 10,
-      children: [
-        for (final region in regions)
-          _LegendChip(
-            label: region.label,
-            status: sections[region.id],
-          ),
-      ],
-    );
-  }
-}
-
-class _LegendChip extends StatelessWidget {
-  const _LegendChip({required this.label, this.status});
-
-  final String label;
-  final ZoneStatus? status;
-
-  @override
-  Widget build(BuildContext context) {
-    final color = _activityColor(status?.level);
-    final occupancy = status?.occupancy;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.05),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color.withOpacity(0.5)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.circle, size: 10, color: color),
-          const SizedBox(width: 8),
-          Text(
-            label,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600),
-          ),
-          if (occupancy != null) ...[
-            const SizedBox(width: 6),
-            Text(
-              '${occupancy.toStringAsFixed(0)}%',
-              style: const TextStyle(color: Colors.white70, fontSize: 12),
-            ),
-          ],
-        ],
-      ),
+      color: Colors.white.withValues(alpha: 0.35),
     );
   }
 }
@@ -545,7 +473,7 @@ class _ZoneFocusBubble extends StatelessWidget {
         decoration: BoxDecoration(
           color: const Color(0xEE050E1C),
           borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: Colors.white.withOpacity(0.2)),
+          border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
           boxShadow: const [
             BoxShadow(color: Colors.black54, blurRadius: 18, offset: Offset(0, 12)),
           ],
@@ -587,7 +515,7 @@ class _ZoneFocusBubble extends StatelessWidget {
                 label: const Text('View stats card'),
                 style: TextButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 9),
-                  backgroundColor: Colors.white.withOpacity(0.1),
+                  backgroundColor: Colors.white.withValues(alpha: 0.1),
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
@@ -618,7 +546,7 @@ class _BubbleMetric extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       decoration: BoxDecoration(
-        color: Colors.white.withOpacity(0.04),
+        color: Colors.white.withValues(alpha: 0.04),
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: Colors.white12),
       ),
@@ -793,20 +721,20 @@ class GymLayoutPainter extends CustomPainter {
       ..color = const Color(0xFF041322).withValues(alpha: 0.92)
       ..style = PaintingStyle.fill;
     final shellStroke = Paint()
-      ..color = const Color(0xFF3DDCFF).withValues(alpha: 0.65)
+      ..color = const Color(0xFF03070C).withValues(alpha: 0.95)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+      ..strokeWidth = 2.2;
 
     canvas.drawRRect(geometry.shell, shellFill);
     canvas.drawRRect(geometry.shell, shellStroke);
 
-    final defaultZoneFill = const Color(0xFF0A253A).withValues(alpha: 0.85);
+    final defaultZoneFill = const Color(0xFF0A1D31).withValues(alpha: 0.88);
     final zoneStroke = Paint()
-      ..color = const Color(0xFF52E4FF).withValues(alpha: 0.55)
+      ..color = Colors.black.withValues(alpha: 0.78)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4;
+      ..strokeWidth = 2.4;
     final focusStroke = Paint()
-      ..color = Colors.cyanAccent.withOpacity(0.8)
+      ..color = Colors.cyanAccent.withValues(alpha: 0.8)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2;
 
@@ -816,9 +744,7 @@ class GymLayoutPainter extends CustomPainter {
 
     geometry.zoneRects.forEach((id, rect) {
       final target = RRect.fromRectAndRadius(rect, const Radius.circular(26));
-      final levelColor = zoneStatuses[id] != null
-          ? _activityColor(zoneStatuses[id]!.level).withValues(alpha: 0.35)
-          : defaultZoneFill;
+      Color levelColor = defaultZoneFill;
       final fillPaint = Paint()
         ..color = levelColor
         ..style = PaintingStyle.fill;
@@ -830,12 +756,15 @@ class GymLayoutPainter extends CustomPainter {
 
       final region = regionLookup[id];
       if (region != null) {
-        final vertical = id == 'left_racks' || id == 'right_racks';
+        final vertical = id.startsWith('left_rack') ||
+          id.startsWith('right_rack') ||
+          id.startsWith('center_rack');
         _paintLabel(
           canvas,
           target.outerRect.center,
           region.label,
-          geometry.shell.outerRect.width,
+          target.outerRect.width,
+          _labelColorForBackground(levelColor),
           vertical: vertical,
         );
       }
@@ -851,7 +780,6 @@ class GymLayoutPainter extends CustomPainter {
       Offset(shellRect.right - shellRect.width * 0.04, shellRect.top + shellRect.height * 0.24),
       walkwayPaint,
     );
-    // Divider before barbell bay
     canvas.drawLine(
       Offset(shellRect.left + shellRect.width * 0.30, shellRect.top + shellRect.height * 0.74),
       Offset(shellRect.right - shellRect.width * 0.05, shellRect.top + shellRect.height * 0.74),
@@ -869,23 +797,25 @@ class GymLayoutPainter extends CustomPainter {
     Canvas canvas,
     Offset center,
     String text,
-    double maxWidth, {
+    double maxWidth,
+    Color color, {
     bool vertical = false,
   }) {
     final span = TextSpan(
       text: text.toUpperCase(),
-      style: const TextStyle(
-        color: Color(0xFF9DE9FF),
-        fontSize: 12,
-        letterSpacing: 1.1,
+      style: TextStyle(
+        color: color,
+        fontSize: 10,
+        letterSpacing: 0.8,
         fontWeight: FontWeight.w600,
       ),
     );
+    final double layoutWidth = math.max(32.0, math.min(maxWidth * 0.85, maxWidth));
     final painter = TextPainter(
       text: span,
       textAlign: TextAlign.center,
       textDirection: TextDirection.ltr,
-    )..layout(maxWidth: maxWidth * 0.7);
+    )..layout(maxWidth: layoutWidth);
 
     if (vertical) {
       canvas.save();
@@ -899,6 +829,14 @@ class GymLayoutPainter extends CustomPainter {
 
     final offset = center - Offset(painter.width / 2, painter.height / 2);
     painter.paint(canvas, offset);
+  }
+
+  Color _labelColorForBackground(Color background) {
+    final luminance = background.computeLuminance();
+    if (luminance > 0.45) {
+      return Colors.black.withValues(alpha: 0.85);
+    }
+    return Colors.white.withValues(alpha: 0.95);
   }
 
   @override
@@ -915,10 +853,10 @@ class _BlueprintGeometry {
 
   static _BlueprintGeometry fromSize(Size size, List<ZoneRegion> regions) {
     final shellRect = Rect.fromLTWH(
-      size.width * 0.03,
-      size.height * 0.05,
-      size.width * 0.94,
-      size.height * 0.9,
+      size.width * 0.004,
+      size.height * 0.006,
+      size.width * 0.992,
+      size.height * 0.988,
     );
     final shell = RRect.fromRectAndRadius(shellRect, const Radius.circular(34));
     final zoneRects = <String, Rect>{};
@@ -936,22 +874,32 @@ class _BlueprintGeometry {
 
 class HeatmapPainter extends CustomPainter {
   HeatmapPainter({
-    required this.values,
-    required this.rows,
-    required this.cols,
+    required this.frame,
     required this.regions,
+    required this.overlayPoints,
   });
 
-  final List<double> values;
-  final int rows;
-  final int cols;
+  final HeatmapFrame frame;
   final List<ZoneRegion> regions;
+  final List<HeatPoint> overlayPoints;
+  static const int _fallbackRows = 32;
+  static const int _fallbackCols = 24;
+  static const double _overlayBase = 0.04;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (values.isEmpty) return;
     final geometry = _BlueprintGeometry.fromSize(size, regions);
     final Rect shellRect = geometry.shell.outerRect;
+    final bool hasGridValues = frame.hasValues;
+    final int rows = hasGridValues && frame.rows > 0 ? frame.rows : _fallbackRows;
+    final int cols = hasGridValues && frame.cols > 0 ? frame.cols : _fallbackCols;
+
+    List<double> cellValues = hasGridValues ? frame.values : const <double>[];
+    if (!hasGridValues && overlayPoints.isNotEmpty) {
+      cellValues = _rasterizeOverlayPoints(overlayPoints, rows, cols);
+    }
+
+    if (cellValues.isEmpty && overlayPoints.isEmpty) return;
     final double cellWidth = shellRect.width / cols;
     final double cellHeight = shellRect.height / rows;
 
@@ -961,62 +909,158 @@ class HeatmapPainter extends CustomPainter {
 
     final paint = Paint();
     final markerPaint = Paint()..style = PaintingStyle.fill;
+    final baseRadius = math.min(cellWidth, cellHeight);
 
-    for (int i = 0; i < values.length && i < rows * cols; i++) {
-      final row = i ~/ cols;
-      final col = i % cols;
-      final intensity = values[i];
-      final color = _colorForIntensity(intensity);
-      paint
-        ..color = color
-        ..style = PaintingStyle.fill;
-      final rect = Rect.fromLTWH(
-        shellRect.left + col * cellWidth,
-        shellRect.top + row * cellHeight,
-        cellWidth,
-        cellHeight,
-      );
-      canvas.drawRect(rect, paint);
+    final textThreshold = cellWidth >= 18 && cellHeight >= 14;
+    final bool drawCells = cellValues.isNotEmpty;
 
-      markerPaint.color = color.withValues(alpha: 0.95);
-      final markerRadius = math.min(cellWidth, cellHeight) * 0.18;
-      final center = rect.center;
-      canvas.drawCircle(center, markerRadius, markerPaint);
+    if (drawCells) {
+      final int limit = math.min(cellValues.length, rows * cols);
+      for (int i = 0; i < limit; i++) {
+        final row = i ~/ cols;
+        final col = i % cols;
+        final intensity = cellValues[i];
+        final color = _colorForIntensity(intensity);
+        paint
+          ..color = color
+          ..style = PaintingStyle.fill;
+        final rect = Rect.fromLTWH(
+          shellRect.left + col * cellWidth,
+          shellRect.top + row * cellHeight,
+          cellWidth,
+          cellHeight,
+        );
+        canvas.drawRect(rect, paint);
+
+        markerPaint.color = color.withValues(alpha: 0.55);
+        final markerRadius = baseRadius * 0.18;
+        final center = rect.center;
+        canvas.drawCircle(center, markerRadius, markerPaint);
+
+        if (textThreshold) {
+          final label = _labelForIntensity(intensity);
+          final textPainter = TextPainter(
+            text: TextSpan(
+              text: label,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.92),
+                fontWeight: FontWeight.w600,
+                fontSize: math.min(cellWidth, cellHeight) * 0.28,
+                letterSpacing: 0.4,
+              ),
+            ),
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+          )..layout(maxWidth: cellWidth - 2);
+          final labelOffset = center - Offset(textPainter.width / 2, textPainter.height / 2);
+          textPainter.paint(canvas, labelOffset);
+        }
+      }
     }
 
-    final gridPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.08)
-      ..strokeWidth = 0.6;
-    for (int c = 0; c <= cols; c++) {
-      final dx = shellRect.left + c * cellWidth;
-      canvas.drawLine(Offset(dx, shellRect.top), Offset(dx, shellRect.bottom), gridPaint);
+    if (drawCells) {
+      final gridPaint = Paint()
+        ..color = Colors.white.withValues(alpha: 0.08)
+        ..strokeWidth = 0.6;
+      for (int c = 0; c <= cols; c++) {
+        final dx = shellRect.left + c * cellWidth;
+        canvas.drawLine(Offset(dx, shellRect.top), Offset(dx, shellRect.bottom), gridPaint);
+      }
+      for (int r = 0; r <= rows; r++) {
+        final dy = shellRect.top + r * cellHeight;
+        canvas.drawLine(Offset(shellRect.left, dy), Offset(shellRect.right, dy), gridPaint);
+      }
     }
-    for (int r = 0; r <= rows; r++) {
-      final dy = shellRect.top + r * cellHeight;
-      canvas.drawLine(Offset(shellRect.left, dy), Offset(shellRect.right, dy), gridPaint);
+
+    final points = overlayPoints.isNotEmpty ? overlayPoints : frame.points;
+    if (points.isNotEmpty) {
+      final haloPaint = Paint()..style = PaintingStyle.fill;
+      final corePaint = Paint()..style = PaintingStyle.fill;
+      final haloRadius = math.min(shellRect.width, shellRect.height) * 0.035;
+      for (final point in points) {
+        final dx = shellRect.left + point.x * shellRect.width;
+        final dy = shellRect.top + point.y * shellRect.height;
+        final center = Offset(dx, dy);
+        final color = _pointColor(point.value);
+        final double radius = haloRadius.clamp(8.0, 36.0).toDouble();
+        haloPaint.shader = RadialGradient(
+          colors: [
+            color.withValues(alpha: 0.35),
+            color.withValues(alpha: 0.0),
+          ],
+        ).createShader(Rect.fromCircle(center: center, radius: radius * 2.1));
+        canvas.drawCircle(center, radius * 2.1, haloPaint);
+        haloPaint.shader = null;
+
+        corePaint.color = color.withValues(alpha: 0.55);
+        canvas.drawCircle(center, radius * 0.65, corePaint);
+      }
     }
 
     canvas.restore();
   }
 
-  Color _colorForIntensity(double t) {
-    if (t <= 0.33) {
-        return Color.lerp(const Color(0xFF0F8B8D), const Color(0xFF81D4FA), t / 0.33)!
-          .withValues(alpha: 0.7);
+  Color _colorForIntensity(double value) {
+    if (value >= 0.66) {
+      return const Color(0xFFE74C3C).withValues(alpha: 0.55);
     }
-    if (t <= 0.66) {
-        return Color.lerp(const Color(0xFF81D4FA), const Color(0xFFFFF176), (t - 0.33) / 0.33)!
-          .withValues(alpha: 0.75);
+    if (value >= 0.33) {
+      return const Color(0xFFF1C40F).withValues(alpha: 0.45);
     }
-    return Color.lerp(const Color(0xFFFFF176), const Color(0xFFFF7043), (t - 0.66) / 0.34)!
-      .withValues(alpha: 0.85);
+    return const Color(0xFF2ECC71).withValues(alpha: 0.38);
+  }
+
+  Color _pointColor(double value) {
+    if (value >= 0.66) return const Color(0xFFE74C3C);
+    if (value >= 0.33) return const Color(0xFFF1C40F);
+    return const Color(0xFF2ECC71);
+  }
+
+  List<double> _rasterizeOverlayPoints(List<HeatPoint> points, int rows, int cols) {
+    final int total = rows * cols;
+    if (total <= 0) return const <double>[];
+    final List<double> grid = List<double>.filled(total, _overlayBase);
+
+    for (final point in points) {
+      final double px = point.x.clamp(0.0, 1.0) * cols;
+      final double py = point.y.clamp(0.0, 1.0) * rows;
+      final double weight = point.value.clamp(0.0, 1.0);
+      for (int r = 0; r < rows; r++) {
+        for (int c = 0; c < cols; c++) {
+          final double dx = (c + 0.5) - px;
+          final double dy = (r + 0.5) - py;
+          final double dist2 = dx * dx + dy * dy;
+          final double influence = math.exp(-dist2 / 6.0);
+          final int index = r * cols + c;
+          grid[index] += weight * influence;
+        }
+      }
+    }
+
+    double maxVal = grid.first;
+    double minVal = grid.first;
+    for (final value in grid) {
+      if (value > maxVal) maxVal = value;
+      if (value < minVal) minVal = value;
+    }
+    final double span = (maxVal - minVal).abs() < 1e-6 ? 1.0 : (maxVal - minVal);
+    return grid
+        .map((value) => ((value - minVal) / span).clamp(0.0, 1.0))
+        .toList(growable: false);
+  }
+
+  String _labelForIntensity(double value) {
+    if (value >= 0.75) return 'HOT';
+    if (value >= 0.5) return 'MED';
+    if (value >= 0.25) return 'COOL';
+    return 'IDLE';
   }
 
   @override
   bool shouldRepaint(covariant HeatmapPainter oldDelegate) {
-    return oldDelegate.values != values ||
-        oldDelegate.rows != rows ||
-        oldDelegate.cols != cols ||
-        oldDelegate.regions != regions;
+    return oldDelegate.frame != frame ||
+        oldDelegate.regions != regions ||
+        oldDelegate.overlayPoints != overlayPoints;
   }
 }

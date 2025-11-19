@@ -19,7 +19,7 @@ from google.oauth2 import service_account
 
 DEFAULT_PROJECT = "gymsight-34788"
 DEFAULT_KEY = Path("/Users/max/keys/gymsight-admin.json")
-DEFAULT_DOCUMENT = "heatmap/current"
+DEFAULT_DOCUMENT = "heatmap/006wFcslRtkKtQHXQJj8"
 DEFAULT_ROWS = 32
 DEFAULT_COLS = 24
 

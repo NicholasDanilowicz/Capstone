@@ -26,8 +26,11 @@ def make_frame(tick: int):
             vals.append(round(v, 2))
     return vals
 
+TARGET_DOC = "006wFcslRtkKtQHXQJj8"
+
+
 if __name__ == "__main__":
-    doc = db.collection("heatmap").document("current")
+    doc = db.collection("heatmap").document(TARGET_DOC)
     for t in range(600):
         payload = {
             "rows": ROWS,

@@ -5,10 +5,14 @@ Flutter client plus tooling for streaming AFC gym heatmap activity into Firebase
 ## Heatmap Pipeline Overview
 
 1. An IR camera (MLX90640, AMG8833, or similar) produces a grid of temperature readings.
-2. `tools/ir_heatmap_uploader.py` normalizes each frame, attaches metadata, and writes it to `heatmap/current` in Firestore.
-3. The Flutter app listens to the document via `HeatmapService`, renders the blueprint, and updates the zone stats.
+2. `tools/ir_heatmap_uploader.py` (or any simulator) normalizes each frame, converts it into discrete heat points, and writes one document per point to the `radar` collection.
+3. The Flutter app listens to the `radar` collection via `HeatmapService`/`RadarPointService`, renders the blueprint, and updates the zone stats.
+
+> **Note:** The aggregate `heatmap/006wFcslRtkKtQHXQJj8` document is no longer used by the Flutter client. Keep every uploader focused on emitting `{ "x": <0-1>, "y": <0-1>, "value": <0-1> }` documents inside `radar`.
 
 ## Python Heatmap Uploader
+
+> **Legacy:** This section describes the original doc-based uploader. The Flutter client now ignores `heatmap/*` and only consumes per-point docs from `radar`. Keep reading if you still need historical context, otherwise jump to [Explicit Heat Point Generator](#explicit-heat-point-generator) for the current workflow.
 
 The uploader script can operate in **live** mode (real IR sensor) or **demo** mode (synthetic or recorded data). It emits the same payload format as the Pi emulator so the UI immediately reflects multiple blobs across zones.
 
@@ -73,3 +77,28 @@ python tools/replay_heatmap_doc.py \
 ```
 
 This copies the existing payload, refreshes its timestamp every half-second, and lets the Flutter app keep rendering the same frame even when no new sensor data is available.
+
+### Explicit Heat Point Generator
+
+`tools/fake_heat_points.py` now streams synthetic hotspots exclusively into the `radar` collection. Every frame deletes the previous batch of documents created by the script and inserts a fresh set of `{ "x": 0-1, "y": 0-1, "value": 0-1 }` entries so the Flutter overlay always reflects the latest “people” positions.
+
+Continuous fake feed (auto-ID docs under `radar/`) every 600 ms:
+
+```bash
+python tools/fake_heat_points.py \
+  --project gymsight-34788 \
+  --key /Users/max/keys/gymsight-admin.json \
+  --interval 0.6 \
+  --radar-collection radar \
+  --radar-prefix demo \
+  --verbose
+```
+
+Radar collection schema (one document per point):
+
+- `x`, `y`: normalized coordinates covering the blueprint bounds.
+- `value`: intensity used for the green/yellow/red gradient (thresholds at 0.33 and 0.66).
+
+Use `--dry-run` to inspect frames locally, `--frames N` to stop after N pushes, and `--min-points/--max-points` to control how many hotspots move around the map.
+
+The Flutter home radar subscribes directly to the `radar` collection and synthesizes the heatmap grid plus zone stats from these per-point docs. When no new points arrive for a few seconds, the service replays the latest cached frames so the UI keeps moving during demos.

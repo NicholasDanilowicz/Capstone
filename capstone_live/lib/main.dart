@@ -12,9 +12,12 @@ Future<void> main() async {
     await Firebase.initializeApp(
       options: DefaultFirebaseOptions.currentPlatform,
     );
+    final app = Firebase.app();
+    debugPrint('[Firebase] Initialized project ${app.options.projectId} (appId=${app.options.appId})');
   } on FirebaseException catch (e) {
     if (e.code == 'duplicate-app') {
-      Firebase.app(); // already initialized, reuse existing instance
+      final app = Firebase.app();
+      debugPrint('[Firebase] Reusing existing app ${app.options.projectId}');
     } else {
       rethrow;
     }
@@ -60,40 +63,51 @@ class _RootScaffoldState extends State<_RootScaffold> {
     return Scaffold(
       backgroundColor: const Color(0xFF030B17),
       body: _pages[_index],
-      bottomNavigationBar: Container(
-        decoration: BoxDecoration(
-          color: const Color(0xFF040E1C),
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.35),
-              blurRadius: 18,
-              offset: const Offset(0, -4),
+      bottomNavigationBar: Builder(
+        builder: (context) {
+          final bottomInset = MediaQuery.of(context).padding.bottom;
+          final padding = bottomInset > 6 ? 6.0 : bottomInset;
+          return MediaQuery.removePadding(
+            context: context,
+            removeBottom: true,
+            child: Container(
+              padding: EdgeInsets.only(bottom: padding),
+              decoration: BoxDecoration(
+                color: const Color(0xFF040E1C),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    blurRadius: 18,
+                    offset: const Offset(0, -4),
+                  ),
+                ],
+              ),
+              child: BottomNavigationBar(
+                backgroundColor: Colors.transparent,
+                elevation: 0,
+                type: BottomNavigationBarType.fixed,
+                items: const [
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.bar_chart_rounded),
+                    label: 'Stats',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.radar_rounded, size: 30),
+                    label: 'Home',
+                  ),
+                  BottomNavigationBarItem(
+                    icon: Icon(Icons.settings_suggest_rounded),
+                    label: 'Profile',
+                  ),
+                ],
+                currentIndex: _index,
+                selectedItemColor: Colors.cyanAccent,
+                unselectedItemColor: Colors.white60,
+                onTap: (value) => setState(() => _index = value),
+              ),
             ),
-          ],
-        ),
-        child: BottomNavigationBar(
-          backgroundColor: Colors.transparent,
-          elevation: 0,
-          type: BottomNavigationBarType.fixed,
-          items: const [
-            BottomNavigationBarItem(
-              icon: Icon(Icons.bar_chart_rounded),
-              label: 'Stats',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.radar_rounded, size: 30),
-              label: 'Home',
-            ),
-            BottomNavigationBarItem(
-              icon: Icon(Icons.settings_suggest_rounded),
-              label: 'Profile',
-            ),
-          ],
-          currentIndex: _index,
-          selectedItemColor: Colors.cyanAccent,
-          unselectedItemColor: Colors.white60,
-          onTap: (value) => setState(() => _index = value),
-        ),
+          );
+        },
       ),
     );
   }

@@ -60,4 +60,5 @@ class DefaultFirebaseOptions {
     storageBucket: 'gymsight-34788.firebasestorage.app',
     iosBundleId: 'com.max.gymsight',
   );
+
 }

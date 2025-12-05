@@ -6,8 +6,22 @@ import '../data/heatmap_service.dart';
 import '../data/radar_service.dart';
 import 'insights_screen.dart';
 
-class HomeScreen extends StatelessWidget {
+enum RadarViewMode { heatmap, equipment }
+
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  RadarViewMode _mode = RadarViewMode.heatmap;
+
+  void _updateMode(RadarViewMode mode) {
+    if (_mode == mode) return;
+    setState(() => _mode = mode);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,7 +77,9 @@ class HomeScreen extends StatelessWidget {
                           profile: statusLabel,
                           updated: updatedLabel,
                         ),
-                        const SizedBox(height: 4),
+                        const SizedBox(height: 12),
+                        _ModeToggle(mode: _mode, onChanged: _updateMode),
+                        const SizedBox(height: 12),
                         Expanded(
                           child: StreamBuilder<List<HeatPoint>>(
                             stream: RadarPointService.instance.stream,
@@ -74,6 +90,7 @@ class HomeScreen extends StatelessWidget {
                                 regions: HeatmapService.instance.regions,
                                 sections: regionLookup,
                                 radarPoints: radarPoints,
+                                mode: _mode,
                               );
                             },
                           ),
@@ -120,12 +137,14 @@ class _BlueprintHeatmap extends StatefulWidget {
     required this.regions,
     required this.sections,
     required this.radarPoints,
+    required this.mode,
   });
 
   final HeatmapFrame frame;
   final List<ZoneRegion> regions;
   final Map<String, ZoneStatus> sections;
   final List<HeatPoint> radarPoints;
+  final RadarViewMode mode;
 
   @override
   State<_BlueprintHeatmap> createState() => _BlueprintHeatmapState();
@@ -252,7 +271,8 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                         drawForeground: false,
                       ),
                     ),
-                    if (frame.hasValues || widget.radarPoints.isNotEmpty)
+                    if (widget.mode == RadarViewMode.heatmap &&
+                        (frame.hasValues || widget.radarPoints.isNotEmpty))
                       CustomPaint(
                         painter: HeatmapPainter(
                           frame: frame,
@@ -260,6 +280,13 @@ class _BlueprintHeatmapState extends State<_BlueprintHeatmap>
                           overlayPoints: widget.radarPoints,
                         ),
                       ),
+                    CustomPaint(
+                      painter: EquipmentOccupancyPainter(
+                        sections: widget.sections,
+                        regions: widget.regions,
+                        showOccupancyFill: widget.mode == RadarViewMode.equipment,
+                      ),
+                    ),
                     CustomPaint(
                       painter: GymLayoutPainter(
                         regions: widget.regions,
@@ -391,6 +418,58 @@ class _StatusBar extends StatelessWidget {
             icon: Icons.schedule,
             color: const Color(0xFF5BB8FF),
             style: baseStyle,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModeToggle extends StatelessWidget {
+  const _ModeToggle({required this.mode, required this.onChanged});
+
+  final RadarViewMode mode;
+  final ValueChanged<RadarViewMode> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final isHeatmap = mode == RadarViewMode.heatmap;
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      child: ToggleButtons(
+        isSelected: [isHeatmap, !isHeatmap],
+        borderRadius: BorderRadius.circular(10),
+        fillColor: Colors.white,
+        selectedColor: Colors.black87,
+        color: Colors.white70,
+        borderColor: Colors.transparent,
+        selectedBorderColor: Colors.transparent,
+        constraints: const BoxConstraints(minWidth: 110, minHeight: 34),
+        onPressed: (index) {
+          final next = index == 0 ? RadarViewMode.heatmap : RadarViewMode.equipment;
+          onChanged(next);
+        },
+        children: const [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.blur_on, size: 18),
+              SizedBox(width: 6),
+              Text('Heatmap'),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(Icons.devices_other, size: 18),
+              SizedBox(width: 6),
+              Text('Equipment'),
+            ],
           ),
         ],
       ),
@@ -765,10 +844,6 @@ class GymLayoutPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 2.2;
 
-    final Map<String, ZoneRegion> regionLookup = {
-      for (final region in regions) region.id: region,
-    };
-
     geometry.zoneRects.forEach((id, rect) {
       final target = RRect.fromRectAndRadius(rect, const Radius.circular(26));
 
@@ -792,17 +867,6 @@ class GymLayoutPainter extends CustomPainter {
       if (highlightZoneId == id) {
         canvas.drawRRect(target.inflate(2), focusStroke);
       }
-
-      final region = regionLookup[id];
-      if (region != null) {
-        _paintLabel(
-          canvas,
-          target.outerRect.center,
-          region.label,
-          target.outerRect.width,
-          Colors.white.withValues(alpha: 0.92),
-        );
-      }
     });
 
     final walkwayPaint = Paint()
@@ -824,33 +888,6 @@ class GymLayoutPainter extends CustomPainter {
       Offset(shellRect.center.dx, shellRect.bottom - shellRect.height * 0.08),
       walkwayPaint,
     );
-  }
-
-  void _paintLabel(
-    Canvas canvas,
-    Offset center,
-    String text,
-    double maxWidth,
-    Color color,
-  ) {
-    final span = TextSpan(
-      text: text.toUpperCase(),
-      style: TextStyle(
-        color: color,
-        fontSize: 10,
-        letterSpacing: 0.8,
-        fontWeight: FontWeight.w600,
-      ),
-    );
-    final double layoutWidth = math.max(32.0, math.min(maxWidth * 0.85, maxWidth));
-    final painter = TextPainter(
-      text: span,
-      textAlign: TextAlign.center,
-      textDirection: TextDirection.ltr,
-    )..layout(maxWidth: layoutWidth);
-
-    final offset = center - Offset(painter.width / 2, painter.height / 2);
-    painter.paint(canvas, offset);
   }
 
   @override
@@ -1080,5 +1117,74 @@ class HeatmapPainter extends CustomPainter {
     return oldDelegate.frame != frame ||
         oldDelegate.regions != regions ||
         oldDelegate.overlayPoints != overlayPoints;
+  }
+}
+
+class EquipmentOccupancyPainter extends CustomPainter {
+  EquipmentOccupancyPainter({
+    required this.sections,
+    required this.regions,
+    this.showOccupancyFill = false,
+  });
+
+  final Map<String, ZoneStatus> sections;
+  final List<ZoneRegion> regions;
+  final bool showOccupancyFill;
+  static const IconData _defaultIcon = Icons.fitness_center;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final geometry = _BlueprintGeometry.fromSize(size, regions);
+    for (final region in regions) {
+      final Rect? rect = geometry.zoneRects[region.id];
+      if (rect == null) continue;
+      final ZoneStatus? status = sections[region.id];
+      final bool occupied = (status?.occupancy ?? 0) > 5;
+
+      if (occupied && showOccupancyFill) {
+        final Paint fill = Paint()
+          ..color = Colors.redAccent.withValues(alpha: 0.6)
+          ..style = PaintingStyle.fill;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect.deflate(6), const Radius.circular(20)),
+          fill,
+        );
+      }
+
+      final icon = _iconForZone(region.id);
+      final double iconSize = math.min(rect.width, rect.height) * 0.35;
+      final textPainter = TextPainter(
+        text: TextSpan(
+          text: String.fromCharCode(icon.codePoint),
+          style: TextStyle(
+            fontFamily: icon.fontFamily,
+            package: icon.fontPackage,
+            fontSize: iconSize,
+            color: occupied ? Colors.white : Colors.white70.withValues(alpha: 0.9),
+          ),
+        ),
+        textDirection: TextDirection.ltr,
+      )..layout();
+      final offset = rect.center - Offset(textPainter.width / 2, textPainter.height / 2);
+      textPainter.paint(canvas, offset);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant EquipmentOccupancyPainter oldDelegate) {
+    return oldDelegate.sections != sections || oldDelegate.regions != regions;
+  }
+
+  IconData _iconForZone(String id) {
+    if (id.startsWith('left_rack') || id.startsWith('right_rack') || id.contains('rack')) {
+      return Icons.view_stream_rounded;
+    }
+    if (id.contains('bench') || id.contains('press')) {
+      return Icons.event_seat_rounded;
+    }
+    if (id.contains('barbell')) {
+      return Icons.horizontal_rule_rounded;
+    }
+    return _defaultIcon;
   }
 }

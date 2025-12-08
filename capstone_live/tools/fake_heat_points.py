@@ -23,9 +23,9 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Upload looping demo heat points to Firestore")
     parser.add_argument("--project", default=DEFAULT_PROJECT)
     parser.add_argument("--key", default=DEFAULT_KEY)
-    parser.add_argument("--min-points", type=int, default=8)
-    parser.add_argument("--max-points", type=int, default=16)
-    parser.add_argument("--interval", type=float, default=0.6)
+    parser.add_argument("--min-points", type=int, default=2)
+    parser.add_argument("--max-points", type=int, default=4)
+    parser.add_argument("--interval", type=float, default=1.2)
     parser.add_argument("--frames", type=int, default=0, help="Number of frames to send (0 = infinite)")
     parser.add_argument(
         "--radar-collection",
@@ -39,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--dry-run", action="store_true", help="Print payload without writing")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--skip-initial-clear", action="store_true", help="Do not wipe existing radar docs before starting")
     return parser.parse_args()
 
 
@@ -110,11 +111,11 @@ class BlobField:
         self.max_points = max_points
         self._blobs: List[Blob] = []
         self._edge_margin = 0.08
-        self._jitter = 0.012
-        self._max_age = 1800
-        self._retarget_ticks = 140
-        self._interior_band = (0.2, 0.8)
-        self._speed_range = (0.02, 0.065)
+        self._jitter = 0.006
+        self._max_age = 2400
+        self._retarget_ticks = 220
+        self._interior_band = (0.25, 0.75)
+        self._speed_range = (0.01, 0.035)
 
     def advance(self) -> List[dict]:
         target = random.randint(self.min_points, self.max_points)
@@ -133,26 +134,13 @@ class BlobField:
         return [blob.as_point() for blob in self._blobs]
 
     def _spawn_blob(self) -> Blob:
-        edge = random.choice(("left", "right", "top", "bottom"))
-        inner_min, inner_max = 0.18, 0.82
-        margin = self._edge_margin
-
-        if edge == "left":
-            x = -margin
-            y = random.uniform(inner_min, inner_max)
-        elif edge == "right":
-            x = 1 + margin
-            y = random.uniform(inner_min, inner_max)
-        elif edge == "top":
-            x = random.uniform(inner_min, inner_max)
-            y = -margin
-        else:
-            x = random.uniform(inner_min, inner_max)
-            y = 1 + margin
+        inner_min, inner_max = self._interior_band
+        x = random.uniform(inner_min, inner_max)
+        y = random.uniform(inner_min, inner_max)
 
         target_x, target_y = self._pick_target()
-        heat = random.uniform(0.75, 0.98)
-        wobble = random.uniform(0.35, 0.75)
+        heat = random.uniform(0.7, 0.9)
+        wobble = random.uniform(0.25, 0.55)
         blob = Blob(x=x, y=y, vx=0.0, vy=0.0, heat=heat, wobble=wobble, target_x=target_x, target_y=target_y)
         blob.assign_target(target_x, target_y, self._speed_range)
         return blob
@@ -164,6 +152,16 @@ class BlobField:
         )
 
 
+def _clear_radar_collection(client: firestore.Client, radar_ref: firestore.CollectionReference) -> None:
+    docs = list(radar_ref.stream())
+    if not docs:
+        return
+    batch = client.batch()
+    for doc in docs:
+        batch.delete(doc.reference)
+    batch.commit()
+
+
 def main() -> None:
     args = parse_args()
     field = BlobField(args.min_points, args.max_points)
@@ -172,6 +170,8 @@ def main() -> None:
     if not args.dry_run:
         client = make_client(args.project, args.key)
         radar_ref = client.collection(args.radar_collection)
+        if not args.skip_initial_clear:
+            _clear_radar_collection(client, radar_ref)
 
     tick = 0
     target = args.frames if args.frames > 0 else None
@@ -195,6 +195,7 @@ def main() -> None:
                             "x": point["x"],
                             "y": point["y"],
                             "value": point["value"],
+                            "source": "demo",
                         },
                     )
                 batch.commit()

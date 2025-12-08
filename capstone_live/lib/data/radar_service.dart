@@ -40,17 +40,26 @@ class RadarPointService {
   }
 
   void _handleSnapshot(QuerySnapshot<Map<String, dynamic>> snapshot) {
-    final points = snapshot.docs
+    final docs = snapshot.docs;
+    if (docs.isEmpty) {
+      _emitCurrentOrEmpty();
+      return;
+    }
+
+    final bool hasPi = docs.any(_isPiDoc);
+    final Iterable<QueryDocumentSnapshot<Map<String, dynamic>>> filtered =
+        hasPi ? docs.where(_isPiDoc) : docs;
+
+    final points = filtered
         .map((doc) => HeatPoint.fromMap(doc.data()))
         .where((point) => point.x >= 0 && point.y >= 0)
         .toList(growable: false);
 
     final now = DateTime.now();
-    debugPrint('[Radar] snapshot docs=${snapshot.docs.length} points=${points.length} cache=${snapshot.metadata.isFromCache}');
+    debugPrint(
+        '[Radar] snapshot docs=${docs.length} filtered=${filtered.length} points=${points.length} cache=${snapshot.metadata.isFromCache}');
     if (points.isEmpty) {
-      _lastRealtimeUpdate = now;
-      _latestPoints = const <HeatPoint>[];
-      _controller.add(const <HeatPoint>[]);
+      _emitCurrentOrEmpty();
       return;
     }
 
@@ -74,6 +83,22 @@ class RadarPointService {
       return;
     }
     _controller.add(const <HeatPoint>[]);
+  }
+
+  bool _isPiDoc(QueryDocumentSnapshot<Map<String, dynamic>> doc) {
+    final source = doc.data()['source'];
+    if (source is String && source.toLowerCase() == 'pi') {
+      return true;
+    }
+    return doc.id.startsWith('pi_');
+  }
+
+  void _emitCurrentOrEmpty() {
+    if (_latestPoints.isNotEmpty) {
+      _controller.add(List<HeatPoint>.from(_latestPoints));
+    } else {
+      _controller.add(const <HeatPoint>[]);
+    }
   }
 
   void _recordFrame(List<HeatPoint> points, DateTime timestamp) {

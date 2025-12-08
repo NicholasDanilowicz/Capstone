@@ -967,7 +967,7 @@ class HeatmapPainter extends CustomPainter {
     final baseRadius = math.min(cellWidth, cellHeight);
 
     final textThreshold = cellWidth >= 18 && cellHeight >= 14;
-    final bool drawCells = cellValues.isNotEmpty;
+    final bool drawCells = false;
 
     if (drawCells) {
       final int limit = math.min(cellValues.length, rows * cols);
@@ -992,43 +992,11 @@ class HeatmapPainter extends CustomPainter {
         final center = rect.center;
         canvas.drawCircle(center, markerRadius, markerPaint);
 
-        if (textThreshold) {
-          final label = _labelForIntensity(intensity);
-          final textPainter = TextPainter(
-            text: TextSpan(
-              text: label,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.92),
-                fontWeight: FontWeight.w600,
-                fontSize: math.min(cellWidth, cellHeight) * 0.28,
-                letterSpacing: 0.4,
-              ),
-            ),
-            textDirection: TextDirection.ltr,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-          )..layout(maxWidth: cellWidth - 2);
-          final labelOffset = center - Offset(textPainter.width / 2, textPainter.height / 2);
-          textPainter.paint(canvas, labelOffset);
-        }
+        if (textThreshold) {}
       }
     }
 
-    if (drawCells) {
-      final gridPaint = Paint()
-        ..color = Colors.white.withValues(alpha: 0.08)
-        ..strokeWidth = 0.6;
-      for (int c = 0; c <= cols; c++) {
-        final dx = shellRect.left + c * cellWidth;
-        canvas.drawLine(Offset(dx, shellRect.top), Offset(dx, shellRect.bottom), gridPaint);
-      }
-      for (int r = 0; r <= rows; r++) {
-        final dy = shellRect.top + r * cellHeight;
-        canvas.drawLine(Offset(shellRect.left, dy), Offset(shellRect.right, dy), gridPaint);
-      }
-    }
-
-    final points = overlayPoints.isNotEmpty ? overlayPoints : frame.points;
+    final points = overlayPoints;
     if (points.isNotEmpty) {
       final haloPaint = Paint()..style = PaintingStyle.fill;
       final corePaint = Paint()..style = PaintingStyle.fill;
@@ -1037,7 +1005,7 @@ class HeatmapPainter extends CustomPainter {
         final dx = shellRect.left + point.x * shellRect.width;
         final dy = shellRect.top + point.y * shellRect.height;
         final center = Offset(dx, dy);
-        final color = _pointColor(point.value);
+        final color = Colors.redAccent;
         final double radius = haloRadius.clamp(8.0, 36.0).toDouble();
         haloPaint.shader = RadialGradient(
           colors: [
@@ -1057,19 +1025,7 @@ class HeatmapPainter extends CustomPainter {
   }
 
   Color _colorForIntensity(double value) {
-    if (value >= 0.66) {
-      return const Color(0xFFE74C3C).withValues(alpha: 0.55);
-    }
-    if (value >= 0.33) {
-      return const Color(0xFFF1C40F).withValues(alpha: 0.45);
-    }
-    return const Color(0xFF2ECC71).withValues(alpha: 0.38);
-  }
-
-  Color _pointColor(double value) {
-    if (value >= 0.66) return const Color(0xFFE74C3C);
-    if (value >= 0.33) return const Color(0xFFF1C40F);
-    return const Color(0xFF2ECC71);
+    return Colors.redAccent.withValues(alpha: 0.5);
   }
 
   List<double> _rasterizeOverlayPoints(List<HeatPoint> points, int rows, int cols) {
@@ -1103,13 +1059,6 @@ class HeatmapPainter extends CustomPainter {
     return grid
         .map((value) => ((value - minVal) / span).clamp(0.0, 1.0))
         .toList(growable: false);
-  }
-
-  String _labelForIntensity(double value) {
-    if (value >= 0.75) return 'HOT';
-    if (value >= 0.5) return 'MED';
-    if (value >= 0.25) return 'COOL';
-    return 'IDLE';
   }
 
   @override

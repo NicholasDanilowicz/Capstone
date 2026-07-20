@@ -1,6 +1,11 @@
-# Capstone Live
+# Capstone Project: Gym Occupancy Mobile App
 
-Flutter client plus tooling for streaming AFC gym heatmap activity into Firebase.
+Developed with Flutter client plus tooling for streaming heatmap activity into Firebase. Designed to be considered for use in an environment of gym-goers, especially those in a college-student setting (i.e. University of Virginia's Aquatic & Fitness Center (AFC)).
+
+## General Overview
+- Many gym patrons encounter a problem where they cannot tell when is the right time in the day to go workout. When rooms and exercising units are crowded, people can be discouraged due to time inefficiency or personal image. While some software such as Google Maps can somewhat address this problem, they do not account for local room/equipment occupancy. This app addresses that issue!
+- In the app, you can view relative levels of occupancy per each room/equipment, which in practice is measured by infrared cameras, meaning your privacy is still protected in a gym which partners with this app.
+- The app showcases a timeline of gym occupancy so you can determine when is the best time for you to commute and get your workouts in for the day!
 
 ## Heatmap Pipeline Overview
 
